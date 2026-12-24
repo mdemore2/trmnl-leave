@@ -1,0 +1,10 @@
+.git
+.venv
+.env
+.env.*
+data
+firmware
+README.md
+server/tests
+**/__pycache__
+**/*.pyc
