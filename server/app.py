@@ -9,10 +9,12 @@ from tempfile import NamedTemporaryFile
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
-from .model import Layout
+from .model import KLATCH_EXAMPLE, CoffeeLayout, Layout
 from .render import encode_raw, render
+
+LAYOUTS = TypeAdapter(Layout | CoffeeLayout)
 
 MAX_BODY = 8192
 HERE = Path(__file__).resolve().parent
@@ -25,19 +27,19 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
     folder = Path(data_dir if data_dir is not None else os.environ.get("DATA_DIR", "./data"))
     saved = folder / "layout.json"
 
-    def current() -> Layout:
+    def current() -> Layout | CoffeeLayout:
         try:
             if not saved.exists():
                 return Layout()
             # Never silently replace a corrupt/inaccessible saved layout with a default.
-            return Layout.model_validate_json(saved.read_bytes())
+            return LAYOUTS.validate_json(saved.read_bytes())
         except (OSError, ValidationError) as exc:
             LOGGER.error("Cannot read saved layout at %s (%s)", saved, type(exc).__name__)
             raise HTTPException(
                 503, "Saved layout unavailable; check server logs and restore data/layout.json"
             ) from exc
 
-    async def submitted(request: Request) -> Layout:
+    async def submitted(request: Request) -> Layout | CoffeeLayout:
         if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
             raise HTTPException(415, "Expected application/json")
         content = bytearray()
@@ -46,11 +48,11 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                 raise HTTPException(413, "JSON body exceeds 8192 bytes")
             content.extend(chunk)
         try:
-            return Layout.model_validate_json(bytes(content))
+            return LAYOUTS.validate_json(bytes(content))
         except ValidationError as exc:
             raise HTTPException(422, exc.errors(include_input=False, include_context=False)) from exc
 
-    def png(layout: Layout) -> Response:
+    def png(layout: Layout | CoffeeLayout) -> Response:
         buffer = BytesIO()
         render(layout).save(buffer, format="PNG")
         return Response(buffer.getvalue(), media_type="image/png", headers=NO_CACHE)
@@ -58,6 +60,10 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
     @app.get("/")
     def editor() -> FileResponse:
         return FileResponse(HERE / "static" / "index.html", headers=NO_CACHE)
+
+    @app.get("/api/coffee-example")
+    def coffee_example() -> Response:
+        return Response(KLATCH_EXAMPLE.model_dump_json(), media_type="application/json", headers=NO_CACHE)
 
     @app.get("/api/layout")
     def get_layout() -> Response:

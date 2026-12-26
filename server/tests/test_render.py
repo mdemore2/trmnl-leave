@@ -1,7 +1,25 @@
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from server.render import WIDTH, HEIGHT, encode_raw, render
 from server.model import Layout
+
+
+def test_coffee_text_overflow_is_marked_and_kept_inside_its_band():
+    from server.render import bounded_lines, font
+
+    draw = ImageDraw.Draw(Image.new("1", (800, 480), 1))
+    for text, size, width in (
+        ("long coffee name " * 8, 52, 696),
+        ("long producer description " * 5, 19, 216),
+        ("caramel apricot baking spice " * 6, 19, 696),
+    ):
+        face = font(size)
+        lines = bounded_lines(draw, text, face, width, 2)
+        assert len(lines) == 2
+        assert lines[-1].endswith("…")
+        assert all(draw.textlength(line, font=face) <= width for line in lines)
+    assert bounded_lines(draw, "Washed", font(19), 216, 2) == ["Washed"]
+
 
 
 def test_raw_bit_order_and_black_polarity():
