@@ -1,6 +1,6 @@
 # One-shot display server
 
-A single saved text layout, rendered for an 800 × 480 black/white screen. No polling, auto-cycle, authentication, image uploads, or remote content. The editor is for a **trusted local network only**; do not expose port 8000 to the Internet. A device fetches the saved frame when it wakes; the server does not push updates or schedule device wakeups.
+A single saved layout (freeform text or a structured coffee card), rendered for an 800 × 480 black/white screen. No polling, auto-cycle, authentication, image uploads, or remote content. The editor is for a **trusted local network only**; do not expose port 8000 to the Internet. A device fetches the saved frame when it wakes; the server does not push updates or schedule device wakeups.
 
 ## Docker Compose
 
@@ -19,6 +19,12 @@ Open `http://localhost:8000/` on the host (or `http://<server-LAN-IP>:8000/` aft
 
 If the saved file is corrupt or unreadable, the frame and layout endpoints return 503 rather than serving an unexpected default image. Inspect the server logs for the path/error type, restore `data/layout.json` from a valid backup, and fix its ownership if necessary. If no valid backup exists, preserve the damaged file under a different name outside `data/`, then restart or refresh the editor to get the built-in default; saving it will create a new layout. Never delete the only copy before checking it.
 
+## Coffee card
+
+In the editor, choose **Coffee**, then **Load Klatch example**. This loads public bag facts for the confirmed [Klatch Guatemala Huehuetenango Rio Azul SHB EP](https://www.klatchcoffee.com/products/guatemala-huehuetenango-rio-azul-shb-ep) into an *unsaved* preview. Klatch describes it as a Guatemala regional blend featuring Huehuetenango and Chimaltenango, washed, with caramel, apricot, and baking-spice notes. The product page does **not** identify a specific producer, variety, roast level, or the roast date on your bag; those fields start blank instead of guessing. Edit them only if the bag provides the facts. The roaster notes are not your own tasting-wheel scores.
+
+Choose a brew method or enter the actual roast date if known, then **Save display**. The device continues showing its previous image until manually reset/booted; it does not fetch on every browser save. The server does not call coffeeDB or Klatch at runtime, so it needs no third-party API key; the saved layout is your editable local snapshot in ignored `data/layout.json`. Use **Text** to return to the original freeform layout. Only one layout is saved at a time, so switching and saving replaces the previously displayed content.
+
 ## Local development / tests
 
 Use Python 3.13 with DejaVu Sans font available at `/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf` (installed in the Docker image).
@@ -32,10 +38,11 @@ DATA_DIR=./data .venv/bin/uvicorn server.app:app --host 127.0.0.1 --port 8000
 
 ## API / wire contract
 
-- `GET /api/layout` — currently saved JSON (`title`, `body`, `footer`, `alignment`); defaults until first save.
-- `PUT /api/layout` — replaces saved JSON atomically; `Content-Type: application/json`, at most 8192 bytes. Fields are strings, bounded to 120/2000/120 characters respectively; alignment is `left` or `center`. Unexpected fields and control characters are rejected (422). There is no upload endpoint.
+- `GET /api/layout` — currently saved JSON: legacy text (`title`, `body`, `footer`, `alignment`) or coffee (`display_type: "coffee"` plus bag fields). Defaults to text until first save.
+- `GET /api/coffee-example` — public Klatch Rio Azul bag template, **not saved**; unknown facts are empty strings.
+- `PUT /api/layout` — replaces the sole saved JSON atomically; `Content-Type: application/json`, at most 8192 bytes. Legacy text bounds are 120/2000/120 characters and alignment `left` or `center`. Coffee fields (`coffee_name`, `roaster`, `origin`, `producer`, `variety`, `process`, `roast_level`, `tasting_notes`, `roast_date`, `brew_method`) are editable, bounded strings; empty optional values do not render. Unexpected fields and control characters are rejected (422). There is no upload endpoint.
 - `POST /api/preview.png` — preview a layout without saving it, under the same validation limits.
 - `GET /api/frame.png` — saved frame, PNG, exactly 800 × 480 pixels, mode 1.
 - `GET /api/frame.raw` — saved frame, **exactly 48000 bytes**, no header. Each row is 800 pixels / 100 bytes; rows go top to bottom, bytes left to right. Within each byte, **MSB is the leftmost pixel, 1 means black and 0 means white**. Pixel `(x,y)` is `raw[y*100+x//8] & (0x80 >> (x%8))`. No dithering, grayscale, or row padding. Response has `Cache-Control: no-store`.
 
-The layout can contain more text than fits in its reserved title/body/footer bands; overflow is clipped rather than rendered outside the display. Device-side panel drivers may have their own polarity/orientation requirements; verify against actual hardware before wiring this byte stream directly to a controller.
+The freeform layout can contain more text than fits in its reserved title/body/footer bands; overflow is clipped. The coffee card marks overlong bag names, detail values, and roaster notes with an ellipsis in the preview while preserving the full saved strings. Blank unknown coffee fields are omitted from the panel. Device-side panel drivers may have their own polarity/orientation requirements; verify against actual hardware before wiring this byte stream directly to a controller.

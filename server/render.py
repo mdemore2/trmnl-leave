@@ -5,14 +5,14 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .model import Layout
+from .model import CoffeeLayout, Layout
 
 WIDTH, HEIGHT = 800, 480
 FONT_FILE = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 MARGIN = 52
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=12)
 def font(size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(FONT_FILE), size)
 
@@ -42,7 +42,23 @@ def wrap(draw: ImageDraw.ImageDraw, text: str, face: ImageFont.FreeTypeFont, max
     return lines
 
 
-def render(layout: Layout) -> Image.Image:
+def bounded_lines(draw: ImageDraw.ImageDraw, text: str, face: ImageFont.FreeTypeFont,
+                  max_width: int, max_lines: int) -> list[str]:
+    """Mark clipped text with an ellipsis instead of silently hiding it."""
+    lines = wrap(draw, text, face, max_width)
+    truncated = len(lines) > max_lines
+    visible = lines[:max_lines]
+    for index, line in enumerate(visible):
+        suffix = "…" if truncated and index == len(visible) - 1 else ""
+        while line and draw.textlength(line + suffix, font=face) > max_width:
+            line = line[:-1]
+        visible[index] = line.rstrip() + suffix
+    return visible
+
+
+def render(layout: Layout | CoffeeLayout) -> Image.Image:
+    if isinstance(layout, CoffeeLayout):
+        return render_coffee(layout)
     image = Image.new("1", (WIDTH, HEIGHT), 1)  # Pillow: 1 means white
     draw = ImageDraw.Draw(image)
     center = layout.alignment == "center"
@@ -63,6 +79,60 @@ def render(layout: Layout) -> Image.Image:
     block(layout.body, 27, 196, 407, 38)
     draw.line((MARGIN, 424, WIDTH - MARGIN, 424), fill=0, width=1)
     block(layout.footer, 19, 438, HEIGHT, 25)
+    return image
+
+
+def render_coffee(layout: CoffeeLayout) -> Image.Image:
+    """A glanceable, 1-bit bag card with no placeholders for unknown facts."""
+    image = Image.new("1", (WIDTH, HEIGHT), 1)
+    draw = ImageDraw.Draw(image)
+
+    def fit(text: str, face: ImageFont.FreeTypeFont, width: int) -> str:
+        if draw.textlength(text, font=face) <= width:
+            return text
+        while text and draw.textlength(text + "…", font=face) > width:
+            text = text[:-1]
+        return text + "…"
+
+    draw.text((MARGIN, 30), "CURRENT COFFEE", font=font(16), fill=0, anchor="lt")
+    if layout.roaster:
+        draw.text((WIDTH - MARGIN, 30), fit(layout.roaster, font(17), 320),
+                  font=font(17), fill=0, anchor="rt")
+    draw.line((MARGIN, 60, WIDTH - MARGIN, 60), fill=0, width=2)
+
+    title = bounded_lines(draw, layout.coffee_name, font(52), WIDTH - 2 * MARGIN, 2)
+    for index, line in enumerate(title):
+        draw.text((MARGIN, 76 + index * 59), fit(line, font(52), WIDTH - 2 * MARGIN),
+                  font=font(52), fill=0, anchor="lt")
+    if layout.origin:
+        draw.text((MARGIN, 200), fit(layout.origin, font(22), WIDTH - 2 * MARGIN),
+                  font=font(22), fill=0, anchor="lt")
+    draw.line((MARGIN, 235, WIDTH - MARGIN, 235), fill=0, width=1)
+
+    details = [
+        ("PROCESS", layout.process), ("PRODUCER", layout.producer),
+        ("VARIETY", layout.variety), ("ROAST", layout.roast_level),
+        ("ROAST DATE", layout.roast_date), ("BREW METHOD", layout.brew_method),
+    ]
+    known = [(label, value) for label, value in details if value.strip()]
+    for index, (label, value) in enumerate(known):
+        x = MARGIN + index % 3 * 234
+        top = 249 + index // 3 * 77
+        draw.text((x, top), label, font=font(13), fill=0, anchor="lt")
+        face = font(19)
+        lines = bounded_lines(draw, value, face, 216, 2)
+        for line_index, line in enumerate(lines):
+            draw.text((x, top + 22 + line_index * 23), fit(line, face, 216),
+                      font=face, fill=0, anchor="lt")
+
+    draw.line((MARGIN, 403, WIDTH - MARGIN, 403), fill=0, width=1)
+    if layout.tasting_notes:
+        draw.text((MARGIN, 413), "ROASTER NOTES", font=font(13), fill=0, anchor="lt")
+        face = font(19)
+        lines = bounded_lines(draw, layout.tasting_notes, face, WIDTH - 2 * MARGIN, 2)
+        for index, line in enumerate(lines):
+            draw.text((MARGIN, 435 + index * 22), fit(line, face, WIDTH - 2 * MARGIN),
+                      font=face, fill=0, anchor="lt")
     return image
 
 

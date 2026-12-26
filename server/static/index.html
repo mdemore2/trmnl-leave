@@ -18,6 +18,14 @@
     h2 { font-size:12px; text-transform:uppercase; letter-spacing:.12em; font-weight:800; margin:0 0 18px; }
     label { display:block; margin:0 0 6px; font-weight:650; }
     .field { margin-bottom:23px; }
+    fieldset { margin:0; padding:0; border:0; min-width:0; }
+    [hidden] { display:none !important; }
+    .layout-switch { display:flex; gap:8px; margin:0 0 26px; }
+    .layout-switch button, #load-example { background:transparent; color:var(--accent); border:1px solid #b9c5ba; }
+    .layout-switch button[aria-pressed="true"] { background:var(--accent); color:#fff; border-color:var(--accent); }
+    .layout-switch button:hover, #load-example:hover { background:#e3ebe2; color:var(--accent-hover); }
+    .layout-switch button[aria-pressed="true"]:hover { background:var(--accent-hover); color:#fff; }
+    #load-example { margin:0 0 24px; }
     .hint { color:var(--muted); font-size:12px; margin:5px 0 0; }
     input, textarea, select { width:100%; border:1px solid #b9c5ba; border-radius:5px; padding:11px 12px; font:inherit; color:var(--ink); background:#fff; }
     input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline:3px solid #8bc19a; outline-offset:2px; }
@@ -41,15 +49,34 @@
   <div class="shell">
     <header><div class="brand">One-shot display <span aria-hidden="true">/</span> Studio</div><small>800 × 480 · monochrome</small></header>
     <h1>Compose your display.</h1>
-    <p class="intro">Edit the message, check the e-paper preview, then save. The device receives only the last saved version when it requests a frame.</p>
+    <p class="intro">Set up a text message or coffee card, check the e-paper preview, then save. The device receives only the last saved version when it requests a frame.</p>
     <main>
       <section aria-labelledby="edit-heading">
         <h2 id="edit-heading">01 / Content</h2>
         <form id="editor">
-          <div class="field"><label for="title">Title</label><input id="title" name="title" maxlength="120" required><p class="hint">Up to 120 characters · two lines of space</p></div>
+          <div class="layout-switch" role="group" aria-label="Display layout">
+            <button type="button" id="text-switch" aria-pressed="true" aria-controls="text-layout">Text</button>
+            <button type="button" id="coffee-switch" aria-pressed="false" aria-controls="coffee-layout">Coffee</button>
+          </div>
+          <fieldset id="text-layout" aria-label="Text layout">
+          <div class="field"><label for="title">Title</label><input id="title" name="title" maxlength="120" value="A quiet moment" required><p class="hint">Up to 120 characters · two lines of space</p></div>
           <div class="field"><label for="body">Body</label><textarea id="body" name="body" maxlength="2000"></textarea><p class="hint">Long messages are clipped to the available display area.</p></div>
           <div class="field"><label for="footer">Footer</label><input id="footer" name="footer" maxlength="120"><p class="hint">A small closing line, separated from the main text.</p></div>
           <div class="field"><label for="alignment">Alignment</label><select id="alignment" name="alignment"><option value="left">Left aligned</option><option value="center">Centered</option></select></div>
+          </fieldset>
+          <fieldset id="coffee-layout" aria-label="Coffee layout" hidden disabled>
+            <button type="button" id="load-example">Load Klatch example</button>
+            <div class="field"><label for="coffee_name">Coffee name</label><input id="coffee_name" name="coffee_name" maxlength="120" required></div>
+            <div class="field"><label for="roaster">Roaster</label><input id="roaster" name="roaster" maxlength="120"></div>
+            <div class="field"><label for="origin">Origin</label><input id="origin" name="origin" maxlength="120"></div>
+            <div class="field"><label for="producer">Producer</label><input id="producer" name="producer" maxlength="120"></div>
+            <div class="field"><label for="variety">Variety</label><input id="variety" name="variety" maxlength="120"></div>
+            <div class="field"><label for="process">Process</label><input id="process" name="process" maxlength="120"></div>
+            <div class="field"><label for="roast_level">Roast level</label><input id="roast_level" name="roast_level" maxlength="120"></div>
+            <div class="field"><label for="tasting_notes">Roaster notes</label><input id="tasting_notes" name="tasting_notes" maxlength="180"></div>
+            <div class="field"><label for="roast_date">Roast date</label><input id="roast_date" name="roast_date" type="text" maxlength="20" placeholder="Leave blank if unknown"><p class="hint">Optional · leave blank if unknown.</p></div>
+            <div class="field"><label for="brew_method">Brew method</label><input id="brew_method" name="brew_method" maxlength="120" placeholder="Leave blank if undecided"><p class="hint">Optional · leave blank if undecided.</p></div>
+          </fieldset>
           <div class="actions"><button type="submit" id="save">Save display</button><span role="status" aria-live="polite" id="status">Loading…</span></div>
         </form>
       </section>
@@ -66,8 +93,30 @@
     const frame = document.querySelector('#frame');
     const save = document.querySelector('#save');
     let previewTimer, previewController, previewURL, revision = 0;
-    const fields = ['title', 'body', 'footer', 'alignment'];
-    const values = () => Object.fromEntries(fields.map(k => [k, form.elements[k].value]));
+    const textFields = ['title', 'body', 'footer', 'alignment'];
+    const coffeeFields = ['coffee_name', 'roaster', 'origin', 'producer', 'variety', 'process', 'roast_level', 'tasting_notes', 'roast_date', 'brew_method'];
+    const textLayout = document.querySelector('#text-layout');
+    const coffeeLayout = document.querySelector('#coffee-layout');
+    const textSwitch = document.querySelector('#text-switch');
+    const coffeeSwitch = document.querySelector('#coffee-switch');
+    const exampleButton = document.querySelector('#load-example');
+    let displayType = 'text';
+    const values = () => displayType === 'coffee'
+      ? {display_type:'coffee', ...Object.fromEntries(coffeeFields.map(k => [k, form.elements[k].value]))}
+      : Object.fromEntries(textFields.map(k => [k, form.elements[k].value]));
+    function selectLayout(type) {
+      displayType = type;
+      textLayout.hidden = textLayout.disabled = type !== 'text';
+      coffeeLayout.hidden = coffeeLayout.disabled = type !== 'coffee';
+      textSwitch.setAttribute('aria-pressed', String(type === 'text'));
+      coffeeSwitch.setAttribute('aria-pressed', String(type === 'coffee'));
+    }
+    function changed() {
+      revision++;
+      message('Unsaved edits');
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(preview, 300);
+    }
     function message(text, error = false) { status.textContent = text; status.classList.toggle('error', error); }
     async function responseError(response) {
       try { const body = await response.json(); return typeof body.detail === 'string' ? body.detail : `Invalid input (${response.status})`; }
@@ -75,23 +124,43 @@
     }
     async function preview() {
       if (previewController) previewController.abort();
-      previewController = new AbortController();
+      const controller = new AbortController();
+      previewController = controller;
+      const atPreview = revision;
       try {
-        const response = await fetch('/api/preview.png', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(values()), signal:previewController.signal });
+        const response = await fetch('/api/preview.png', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(values()), signal:controller.signal });
         if (!response.ok) throw Error(await responseError(response));
         const url = URL.createObjectURL(await response.blob());
+        if (atPreview !== revision || controller.signal.aborted) { URL.revokeObjectURL(url); return; }
         if (previewURL) URL.revokeObjectURL(previewURL);
         previewURL = url;
         frame.src = url;
-      } catch (error) { if (error.name !== 'AbortError') message(error.message, true); }
+      } catch (error) { if (error.name !== 'AbortError' && atPreview === revision) message(error.message, true); }
     }
-    form.addEventListener('input', () => { revision++; message('Unsaved edits'); clearTimeout(previewTimer); previewTimer = setTimeout(preview, 300); });
+    form.addEventListener('input', changed);
+    form.addEventListener('change', event => { if (event.target.tagName === 'SELECT') changed(); });
+    textSwitch.addEventListener('click', () => { if (displayType !== 'text') { selectLayout('text'); changed(); } });
+    coffeeSwitch.addEventListener('click', () => { if (displayType !== 'coffee') { selectLayout('coffee'); changed(); } });
+    exampleButton.addEventListener('click', async () => {
+      exampleButton.disabled = true;
+      const atRequest = revision;
+      try {
+        const response = await fetch('/api/coffee-example');
+        if (!response.ok) throw Error(await responseError(response));
+        const example = await response.json();
+        if (atRequest !== revision || displayType !== 'coffee') return;
+        coffeeFields.forEach(k => form.elements[k].value = example[k] ?? '');
+        changed(); // Example data stays unsaved until Save display is pressed.
+      } catch (error) { message(error.message, true); }
+      finally { exampleButton.disabled = false; }
+    });
     form.addEventListener('submit', async event => {
       event.preventDefault();
       clearTimeout(previewTimer);
       save.disabled = true;
       const atSave = revision;
       try {
+        if (atSave) preview();
         const response = await fetch('/api/layout', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(values())});
         if (!response.ok) throw Error(await responseError(response));
         message(atSave === revision ? 'Saved · ready for device' : 'Saved previous edits · newer edits pending');
@@ -103,7 +172,9 @@
         const response = await fetch('/api/layout');
         if (!response.ok) throw Error(await responseError(response));
         const layout = await response.json();
-        fields.forEach(k => form.elements[k].value = layout[k]);
+        if (revision !== 0) return; // Do not overwrite edits made during a slow initial load.
+        selectLayout(layout.display_type === 'coffee' ? 'coffee' : 'text');
+        (displayType === 'coffee' ? coffeeFields : textFields).forEach(k => form.elements[k].value = layout[k] ?? '');
         message('Saved layout loaded');
       } catch (error) { message(error.message, true); }
     })();
