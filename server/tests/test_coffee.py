@@ -1,10 +1,20 @@
 from io import BytesIO
 
 from fastapi.testclient import TestClient
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 from server.app import create_app
-from server.render import encode_raw
+from server.model import KLATCH_EXAMPLE
+from server.render import MARGIN, encode_raw, font, render
+
+
+def test_coffee_card_header_says_now_brewing():
+    actual = render(KLATCH_EXAMPLE)
+    expected = Image.new("1", actual.size, 1)
+    ImageDraw.Draw(expected).text((MARGIN, 30), "NOW BREWING", font=font(16), fill=0, anchor="lt")
+    region = (MARGIN, 25, 270, 55)
+    difference = ImageChops.difference(actual.crop(region).convert("L"), expected.crop(region).convert("L"))
+    assert difference.getbbox() is None
 
 
 def test_coffee_example_is_public_bag_metadata_without_invented_dates(tmp_path):

@@ -94,7 +94,7 @@ def render_coffee(layout: CoffeeLayout) -> Image.Image:
             text = text[:-1]
         return text + "…"
 
-    draw.text((MARGIN, 30), "CURRENT COFFEE", font=font(16), fill=0, anchor="lt")
+    draw.text((MARGIN, 30), "NOW BREWING", font=font(16), fill=0, anchor="lt")
     if layout.roaster:
         draw.text((WIDTH - MARGIN, 30), fit(layout.roaster, font(17), 320),
                   font=font(17), fill=0, anchor="rt")
