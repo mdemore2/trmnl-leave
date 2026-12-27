@@ -36,6 +36,19 @@
     button:disabled { opacity:.6; cursor:wait; }
     #status { color:var(--muted); font-size:13px; }
     #status.error { color:var(--error); }
+    .lookup { padding:16px; margin:0 0 24px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+    .lookup .field { margin-bottom:10px; }
+    .lookup-row { display:flex; gap:8px; align-items:stretch; }
+    .lookup-row input { min-width:0; flex:1; }
+    .lookup-row button { white-space:nowrap; }
+    .lookup-status { color:var(--muted); font-size:13px; margin:10px 0 0; }
+    .lookup-status.error { color:var(--error); }
+    .lookup-results { list-style:none; margin:10px 0 0; padding:0; max-height:240px; overflow:auto; }
+    .lookup-results li + li { border-top:1px solid var(--line); }
+    .lookup-results button { width:100%; height:auto; text-align:left; background:transparent; color:var(--ink); padding:10px 4px; font-weight:400; }
+    .lookup-results button:hover { color:var(--accent-hover); background:#e3ebe2; }
+    .lookup-results small { display:block; color:var(--muted); }
+    .lookup-source { margin:8px 0 0; font-size:13px; overflow-wrap:anywhere; }
     .preview-top { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
     .preview-top span { color:var(--muted); font:12px ui-monospace,monospace; }
     .display { background:#e4e8df; padding:clamp(12px,2vw,28px); border:1px solid var(--line); }
@@ -43,6 +56,7 @@
     .under { display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; color:var(--muted); font-size:12px; margin:12px 0 0; }
     a { color:var(--accent); text-underline-offset:3px; }
     @media(max-width:850px) { main { grid-template-columns:1fr; } .preview { grid-row:1; } h1 { margin-top:28px; } }
+    @media(max-width:420px) { .lookup-row { flex-wrap:wrap; } .lookup-row button { width:100%; } }
   </style>
 </head>
 <body>
@@ -53,6 +67,7 @@
     <main>
       <section aria-labelledby="edit-heading">
         <h2 id="edit-heading">01 / Content</h2>
+        <form id="coffee-search-form" action="/api/coffee-search" method="get"></form>
         <form id="editor">
           <div class="layout-switch" role="group" aria-label="Display layout">
             <button type="button" id="text-switch" aria-pressed="true" aria-controls="text-layout">Text</button>
@@ -66,6 +81,13 @@
           </fieldset>
           <fieldset id="coffee-layout" aria-label="Coffee layout" hidden disabled>
             <button type="button" id="load-example">Load Klatch example</button>
+            <div class="lookup" role="group" aria-label="Coffee catalogue lookup">
+              <div class="field"><label for="coffee-search">Find a coffee</label><div class="lookup-row"><input id="coffee-search" name="q" form="coffee-search-form" type="search" autocomplete="off" minlength="2" maxlength="80" required aria-describedby="coffee-search-hint"><button type="submit" form="coffee-search-form" id="coffee-search-button">Search catalogue</button></div><p class="hint" id="coffee-search-hint">Search terms are sent to the external catalogue through this server. Selecting a listing fills the editor but does not save.</p></div>
+              <p id="coffee-search-status" class="lookup-status" role="status" aria-live="polite"></p>
+              <ul id="coffee-search-results" class="lookup-results" aria-label="Coffee search results"></ul>
+              <p id="coffee-source" class="lookup-source" hidden><span id="coffee-source-label"></span>: <a id="coffee-source-link" target="_blank" rel="noopener noreferrer"></a></p>
+              <p class="hint">Catalogue: <a href="https://bestcoffeeroaster.com/" target="_blank" rel="noopener noreferrer">Best Coffee Roaster</a></p>
+            </div>
             <div class="field"><label for="coffee_name">Coffee name</label><input id="coffee_name" name="coffee_name" maxlength="120" required></div>
             <div class="field"><label for="roaster">Roaster</label><input id="roaster" name="roaster" maxlength="120"></div>
             <div class="field"><label for="origin">Origin</label><input id="origin" name="origin" maxlength="120"></div>
@@ -100,12 +122,21 @@
     const textSwitch = document.querySelector('#text-switch');
     const coffeeSwitch = document.querySelector('#coffee-switch');
     const exampleButton = document.querySelector('#load-example');
+    const searchInput = document.querySelector('#coffee-search');
+    const searchForm = document.querySelector('#coffee-search-form');
+    const searchStatus = document.querySelector('#coffee-search-status');
+    const searchResults = document.querySelector('#coffee-search-results');
+    const source = document.querySelector('#coffee-source');
+    const sourceLink = document.querySelector('#coffee-source-link');
+    const sourceLabel = document.querySelector('#coffee-source-label');
+    let lookupRevision = 0;
     let displayType = 'text';
     const values = () => displayType === 'coffee'
       ? {display_type:'coffee', ...Object.fromEntries(coffeeFields.map(k => [k, form.elements[k].value]))}
       : Object.fromEntries(textFields.map(k => [k, form.elements[k].value]));
     function selectLayout(type) {
       displayType = type;
+      if (type === 'text') showSource('');
       textLayout.hidden = textLayout.disabled = type !== 'text';
       coffeeLayout.hidden = coffeeLayout.disabled = type !== 'coffee';
       textSwitch.setAttribute('aria-pressed', String(type === 'text'));
@@ -113,6 +144,9 @@
     }
     function changed() {
       revision++;
+      lookupRevision++;
+      searchResults.replaceChildren();
+      lookupMessage('');
       message('Unsaved edits');
       clearTimeout(previewTimer);
       previewTimer = setTimeout(preview, 300);
@@ -124,6 +158,10 @@
     }
     async function preview() {
       if (previewController) previewController.abort();
+      if (displayType === 'coffee' && !form.elements.coffee_name.value.trim()) {
+        message('Enter a coffee name to preview');
+        return;
+      }
       const controller = new AbortController();
       previewController = controller;
       const atPreview = revision;
@@ -139,6 +177,82 @@
     }
     form.addEventListener('input', changed);
     form.addEventListener('change', event => { if (event.target.tagName === 'SELECT') changed(); });
+    searchInput.addEventListener('input', event => {
+      event.stopPropagation(); // Searching is not an edit to the saved layout.
+      lookupRevision++;
+      searchResults.replaceChildren();
+      lookupMessage('');
+    });
+
+    function lookupMessage(text, error = false) {
+      searchStatus.textContent = text;
+      searchStatus.classList.toggle('error', error);
+    }
+    function showSource(rawUrl, kind = 'catalogue') {
+      source.hidden = true;
+      sourceLink.removeAttribute('href');
+      sourceLink.textContent = '';
+      if (!rawUrl) return;
+      try {
+        const url = new URL(rawUrl);
+        if (url.protocol !== 'https:') return;
+        sourceLabel.textContent = kind === 'roaster' ? 'Verified roaster page (check your bag)' :
+          kind === 'product' ? 'Product link (verify with roaster)' : 'Catalogue record (verify with roaster)';
+        sourceLink.href = url.href;
+        sourceLink.textContent = url.href;
+        source.hidden = false;
+      } catch { /* Ignore invalid catalogue URLs. */ }
+    }
+    async function lookupCoffee(item) {
+      const atLookup = ++lookupRevision;
+      const atRequest = revision;
+      lookupMessage('Loading listing…');
+      try {
+        const response = await fetch('/api/coffee-lookup/' + encodeURIComponent(item.id));
+        if (!response.ok) throw Error(await responseError(response));
+        const detail = await response.json();
+        if (atLookup !== lookupRevision || atRequest !== revision || displayType !== 'coffee') return;
+        if (!detail.coffee || detail.coffee.display_type !== 'coffee') throw Error('Invalid coffee listing');
+        coffeeFields.forEach(k => form.elements[k].value = detail.coffee[k] ?? '');
+        changed(); // The preview changes, but only Save display persists the listing.
+        showSource(detail.source_url || item.source_url, detail.source_kind);
+        lookupMessage('Listing added · unsaved edits');
+      } catch (error) {
+        if (atLookup === lookupRevision && atRequest === revision && displayType === 'coffee') lookupMessage(error.message, true);
+      }
+    }
+    async function searchCoffee() {
+      const atLookup = ++lookupRevision;
+      const atRequest = revision;
+      const term = searchInput.value.trim();
+      searchResults.replaceChildren();
+      if (!term) { lookupMessage('Enter a coffee or roaster to search.'); return; }
+      lookupMessage('Searching catalogue…');
+      try {
+        const response = await fetch('/api/coffee-search?q=' + encodeURIComponent(term));
+        if (!response.ok) throw Error(await responseError(response));
+        const data = await response.json();
+        if (atLookup !== lookupRevision || atRequest !== revision || displayType !== 'coffee') return;
+        if (!Array.isArray(data.results)) throw Error('Invalid catalogue response');
+        if (!data.results.length) { lookupMessage('No coffees found. Try another search.'); return; }
+        for (const item of data.results) {
+          const row = document.createElement('li');
+          const button = document.createElement('button');
+          const details = document.createElement('small');
+          button.type = 'button';
+          button.textContent = item.coffee_name || 'Unnamed coffee';
+          details.textContent = [item.roaster, item.origin].filter(Boolean).join(' · ');
+          button.append(details);
+          button.addEventListener('click', () => lookupCoffee(item));
+          row.append(button);
+          searchResults.append(row);
+        }
+        lookupMessage(`${data.results.length} listing${data.results.length === 1 ? '' : 's'} found. Select one to fill the editor.`);
+      } catch (error) {
+        if (atLookup === lookupRevision && atRequest === revision && displayType === 'coffee') lookupMessage(error.message, true);
+      }
+    }
+    searchForm.addEventListener('submit', event => { event.preventDefault(); searchCoffee(); });
     textSwitch.addEventListener('click', () => { if (displayType !== 'text') { selectLayout('text'); changed(); } });
     coffeeSwitch.addEventListener('click', () => { if (displayType !== 'coffee') { selectLayout('coffee'); changed(); } });
     exampleButton.addEventListener('click', async () => {
@@ -149,6 +263,7 @@
         if (!response.ok) throw Error(await responseError(response));
         const example = await response.json();
         if (atRequest !== revision || displayType !== 'coffee') return;
+        showSource('');
         coffeeFields.forEach(k => form.elements[k].value = example[k] ?? '');
         changed(); // Example data stays unsaved until Save display is pressed.
       } catch (error) { message(error.message, true); }
