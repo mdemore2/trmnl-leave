@@ -6,11 +6,13 @@ import os
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import TypeAdapter, ValidationError
 
+from . import coffee_lookup
 from .model import KLATCH_EXAMPLE, CoffeeLayout, Layout
 from .render import encode_raw, render
 
@@ -64,6 +66,26 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
     @app.get("/api/coffee-example")
     def coffee_example() -> Response:
         return Response(KLATCH_EXAMPLE.model_dump_json(), media_type="application/json", headers=NO_CACHE)
+
+    @app.get("/api/coffee-search")
+    def coffee_search(q: str = Query(min_length=2, max_length=80)) -> Response:
+        if len(q.strip()) < 2:
+            raise HTTPException(422, "Enter at least two search characters")
+        try:
+            result = coffee_lookup.search_coffees(q.strip())
+        except (coffee_lookup.LookupUnavailable, coffee_lookup.LookupNotFound) as exc:
+            raise HTTPException(502, "Coffee catalogue unavailable; try again later") from exc
+        return Response(json.dumps(result, ensure_ascii=False), media_type="application/json", headers=NO_CACHE)
+
+    @app.get("/api/coffee-lookup/{identity}")
+    def coffee_detail(identity: UUID) -> Response:
+        try:
+            result = coffee_lookup.lookup_coffee(identity)
+        except coffee_lookup.LookupNotFound as exc:
+            raise HTTPException(404, "Coffee listing no longer available") from exc
+        except coffee_lookup.LookupUnavailable as exc:
+            raise HTTPException(502, "Coffee catalogue unavailable; try again later") from exc
+        return Response(json.dumps(result, ensure_ascii=False), media_type="application/json", headers=NO_CACHE)
 
     @app.get("/api/layout")
     def get_layout() -> Response:
