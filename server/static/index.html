@@ -99,7 +99,7 @@
             <div class="field"><label for="roast_date">Roast date</label><input id="roast_date" name="roast_date" type="text" maxlength="20" placeholder="Leave blank if unknown"><p class="hint">Optional · leave blank if unknown.</p></div>
             <div class="field"><label for="brew_method">Brew method</label><input id="brew_method" name="brew_method" maxlength="120" placeholder="Leave blank if undecided"><p class="hint">Optional · leave blank if undecided.</p></div>
           </fieldset>
-          <div class="actions"><button type="submit" id="save">Save display</button><span role="status" aria-live="polite" id="status">Loading…</span></div>
+          <div class="actions"><button type="submit" id="save" disabled>Save display</button><span role="status" aria-live="polite" id="status">Loading…</span></div>
         </form>
       </section>
       <section class="preview" aria-labelledby="preview-heading">
@@ -136,11 +136,20 @@
       : Object.fromEntries(textFields.map(k => [k, form.elements[k].value]));
     function selectLayout(type) {
       displayType = type;
+      save.disabled = false;
       if (type === 'text') showSource('');
       textLayout.hidden = textLayout.disabled = type !== 'text';
       coffeeLayout.hidden = coffeeLayout.disabled = type !== 'coffee';
       textSwitch.setAttribute('aria-pressed', String(type === 'text'));
       coffeeSwitch.setAttribute('aria-pressed', String(type === 'coffee'));
+    }
+    function requireExplicitChoice(reason) {
+      textLayout.hidden = textLayout.disabled = true;
+      coffeeLayout.hidden = coffeeLayout.disabled = true;
+      textSwitch.setAttribute('aria-pressed', 'false');
+      coffeeSwitch.setAttribute('aria-pressed', 'false');
+      save.disabled = true;
+      message(reason, true);
     }
     function changed() {
       revision++;
@@ -271,6 +280,8 @@
     });
     form.addEventListener('submit', async event => {
       event.preventDefault();
+      if (save.disabled) return;
+      if (displayType !== 'text' && displayType !== 'coffee') { message('Choose Text or Coffee before replacing this display.', true); return; }
       clearTimeout(previewTimer);
       save.disabled = true;
       const atSave = revision;
@@ -280,18 +291,26 @@
         if (!response.ok) throw Error(await responseError(response));
         message(atSave === revision ? 'Saved · ready for device' : 'Saved previous edits · newer edits pending');
       } catch (error) { message(error.message, true); }
-      finally { save.disabled = false; }
+      finally { save.disabled = displayType !== 'text' && displayType !== 'coffee'; }
     });
     (async () => {
       try {
         const response = await fetch('/api/layout');
         if (!response.ok) throw Error(await responseError(response));
         const layout = await response.json();
+        if (layout.display_type && layout.display_type !== 'coffee') {
+          displayType = 'unsupported';
+          requireExplicitChoice('Unsupported saved display type. Choose Text or Coffee to replace it.');
+          return;
+        }
         if (revision !== 0) return; // Do not overwrite edits made during a slow initial load.
         selectLayout(layout.display_type === 'coffee' ? 'coffee' : 'text');
         (displayType === 'coffee' ? coffeeFields : textFields).forEach(k => form.elements[k].value = layout[k] ?? '');
         message('Saved layout loaded');
-      } catch (error) { message(error.message, true); }
+      } catch (error) {
+        displayType = 'unavailable';
+        requireExplicitChoice('Could not load saved display: ' + error.message + '. Choose Text or Coffee to replace it.');
+      }
     })();
   </script>
 </body>

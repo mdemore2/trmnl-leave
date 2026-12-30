@@ -10,13 +10,13 @@ from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from . import coffee_lookup
-from .model import KLATCH_EXAMPLE, CoffeeLayout, Layout
-from .render import encode_raw, render
+from .displays import DisplayRegistry, default_displays
+from .model import KLATCH_EXAMPLE, Layout
+from .render import encode_raw
 
-LAYOUTS = TypeAdapter(Layout | CoffeeLayout)
 
 MAX_BODY = 8192
 HERE = Path(__file__).resolve().parent
@@ -24,24 +24,25 @@ LOGGER = logging.getLogger(__name__)
 NO_CACHE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 
-def create_app(data_dir: Path | str | None = None) -> FastAPI:
+def create_app(data_dir: Path | str | None = None, *, displays: DisplayRegistry | None = None) -> FastAPI:
     app = FastAPI(title="One-shot display", docs_url=None, redoc_url=None)
+    registry = displays if displays is not None else default_displays()
     folder = Path(data_dir if data_dir is not None else os.environ.get("DATA_DIR", "./data"))
     saved = folder / "layout.json"
 
-    def current() -> Layout | CoffeeLayout:
+    def current() -> BaseModel:
         try:
             if not saved.exists():
                 return Layout()
             # Never silently replace a corrupt/inaccessible saved layout with a default.
-            return LAYOUTS.validate_json(saved.read_bytes())
-        except (OSError, ValidationError) as exc:
+            return registry.parse(saved.read_bytes())
+        except (OSError, ValueError, UnicodeError) as exc:
             LOGGER.error("Cannot read saved layout at %s (%s)", saved, type(exc).__name__)
             raise HTTPException(
                 503, "Saved layout unavailable; check server logs and restore data/layout.json"
             ) from exc
 
-    async def submitted(request: Request) -> Layout | CoffeeLayout:
+    async def submitted(request: Request) -> BaseModel:
         if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
             raise HTTPException(415, "Expected application/json")
         content = bytearray()
@@ -50,13 +51,14 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                 raise HTTPException(413, "JSON body exceeds 8192 bytes")
             content.extend(chunk)
         try:
-            return LAYOUTS.validate_json(bytes(content))
-        except ValidationError as exc:
-            raise HTTPException(422, exc.errors(include_input=False, include_context=False)) from exc
+            return registry.parse(bytes(content))
+        except (ValueError, UnicodeError) as exc:
+            detail = exc.errors(include_input=False, include_context=False) if isinstance(exc, ValidationError) else "Invalid display layout"
+            raise HTTPException(422, detail) from exc
 
-    def png(layout: Layout | CoffeeLayout) -> Response:
+    def png(layout: BaseModel) -> Response:
         buffer = BytesIO()
-        render(layout).save(buffer, format="PNG")
+        registry.render(layout).save(buffer, format="PNG")
         return Response(buffer.getvalue(), media_type="image/png", headers=NO_CACHE)
 
     @app.get("/")
@@ -94,13 +96,15 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
     @app.put("/api/layout")
     async def save_layout(request: Request) -> Response:
         layout = await submitted(request)
+        # A broken extension must not replace the last frame the device can fetch.
+        registry.render(layout)
         folder.mkdir(parents=True, exist_ok=True)
         # Replace atomically: failed writes leave the previous display intact.
         temp_path = None
         try:
             with NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, prefix=".layout-", delete=False) as temp:
                 temp_path = Path(temp.name)
-                json.dump(layout.model_dump(), temp, ensure_ascii=False)
+                json.dump(layout.model_dump(mode="json"), temp, ensure_ascii=False)
                 temp.flush()
                 os.fsync(temp.fileno())
             os.replace(temp_path, saved)
@@ -119,7 +123,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
 
     @app.get("/api/frame.raw")
     def frame_raw() -> Response:
-        return Response(encode_raw(render(current())), media_type="application/octet-stream", headers=NO_CACHE)
+        return Response(encode_raw(registry.render(current())), media_type="application/octet-stream", headers=NO_CACHE)
 
     return app
 

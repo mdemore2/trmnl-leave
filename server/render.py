@@ -56,9 +56,7 @@ def bounded_lines(draw: ImageDraw.ImageDraw, text: str, face: ImageFont.FreeType
     return visible
 
 
-def render(layout: Layout | CoffeeLayout) -> Image.Image:
-    if isinstance(layout, CoffeeLayout):
-        return render_coffee(layout)
+def render_text(layout: Layout) -> Image.Image:
     image = Image.new("1", (WIDTH, HEIGHT), 1)  # Pillow: 1 means white
     draw = ImageDraw.Draw(image)
     center = layout.alignment == "center"
@@ -134,6 +132,13 @@ def render_coffee(layout: CoffeeLayout) -> Image.Image:
             draw.text((MARGIN, 435 + index * 22), fit(line, face, WIDTH - 2 * MARGIN),
                       font=face, fill=0, anchor="lt")
     return image
+
+
+def render(layout: Layout | CoffeeLayout) -> Image.Image:
+    """Compatibility helper for the built-in layouts; the API uses the registry."""
+    if isinstance(layout, CoffeeLayout):
+        return render_coffee(layout)
+    return render_text(layout)
 
 
 def encode_raw(image: Image.Image) -> bytes:
