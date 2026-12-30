@@ -5,7 +5,7 @@ An independent, self-hosted display pipeline for the [Seeed XIAO 7.5-inch ePaper
 ## Architecture
 
 - **Server (Docker host):** The browser editor at `/` changes title, body, footer, and alignment. Unsaved changes have a live 800 × 480 preview; Save persists the single layout to `./data/layout.json`. `GET /api/frame.png` shows the saved image, and `GET /api/frame.raw` returns the matching 48,000-byte, 1-bit frame. The server renders the image; the device does no text layout or PNG decoding.
-- **Device (Seeed XIAO ESP32-C3):** The Arduino sketch connects to 2.4 GHz Wi-Fi, downloads and validates the complete frame in RAM, disables Wi-Fi, refreshes the UC8179 panel with Seeed_GFX, and deep-sleeps without a timer. It does not run a background service. The image persists while asleep. See [firmware setup and hardware caveats](firmware/README.md).
+- **Device (Seeed XIAO ESP32-C3):** The PlatformIO firmware connects to 2.4 GHz Wi-Fi, downloads and validates the complete frame in RAM, disables Wi-Fi, refreshes the UC8179 panel with Seeed_GFX, and deep-sleeps without a timer. It does not run a background service. The image persists while asleep. See [firmware setup and hardware caveats](firmware/README.md).
 - **Wire format:** 800 × 480 pixels; top-to-bottom rows of 100 bytes each, MSB first within each byte, **1 = black**. Exactly 48,000 bytes; no headers inside the binary body. The server sets `Content-Length`. The firmware rejects HTTP errors, incorrect length, and incomplete transfer before touching the display.
 
 ## Start the server
@@ -18,7 +18,7 @@ sudo chown -R 10001:10001 data
 docker compose up --build -d
 ```
 
-Then open `http://<SERVER_LAN_IP>:8000/` in your browser, save a layout, and check `http://<SERVER_LAN_IP>:8000/api/frame.png`. Put the same reachable host address in `firmware/OneShotPanel/secrets.h` (copied from `secrets.example.h`), with `/api/frame.raw` as the path. **Do not use `localhost` for the device URL.** Without a LAN bind, the default `127.0.0.1` permits only local browser access. Do not expose the unauthenticated editor or device endpoint to the public Internet; restrict access to your trusted LAN. See [server usage and API details](server/README.md).
+Then open `http://<SERVER_LAN_IP>:8000/` in your browser, save a layout, and check `http://<SERVER_LAN_IP>:8000/api/frame.png`. Put the same reachable host address in `firmware/include/secrets.h` (copied from `firmware/include/secrets.example.h`), with `/api/frame.raw` as the path. **Do not use `localhost` for the device URL.** Without a LAN bind, the default `127.0.0.1` permits only local browser access. Do not expose the unauthenticated editor or device endpoint to the public Internet; restrict access to your trusted LAN. See [server usage and API details](server/README.md).
 
 `.env`, firmware `secrets.h`, and `data/` are Git-ignored, and `.dockerignore` excludes them from the image build. The server does not need your Wi-Fi credentials; those stay in the device's local ignored secrets file (and are embedded in the flashed firmware). The server's `.env` configures the Docker host bind/port, not a personal location or an API key.
 
@@ -28,11 +28,13 @@ Then open `http://<SERVER_LAN_IP>:8000/` in your browser, save a layout, and che
 python3.13 -m venv .venv
 .venv/bin/pip install -r requirements.txt pytest==9.0.2 httpx==0.28.1
 .venv/bin/python -m pytest server/tests -q
+.venv/bin/python -m pytest firmware/tests/test_platformio_project.py -q
+pio run -d firmware  # first copy firmware/include/secrets.example.h to ignored include/secrets.h
 g++ -std=c++17 -Wall -Wextra -Werror firmware/tests/frame_protocol_test.cpp -o /path/to/scratch/frame_protocol_test
 /path/to/scratch/frame_protocol_test
 ```
 
-A local HTTP smoke test can verify that the PNG preview and 48,000-byte frame agree. The host-side C++ test does **not** compile the Arduino firmware. The Docker image and real panel refresh must be checked in their respective environments; do not infer physical orientation, polarity, or battery draw from a simulated test.
+A local HTTP smoke test can verify that the PNG preview and 48,000-byte frame agree. The host-side C++ test does **not** compile the PlatformIO firmware; `pio run -d firmware` does. The Docker image and real panel refresh must be checked in their respective environments; do not infer physical orientation, polarity, or battery draw from a simulated test.
 
 ## Relationship to TRMNL, `trmnl-cors`, and Inky
 

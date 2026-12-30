@@ -1,4 +1,4 @@
-#include "../OneShotPanel/frame_protocol.h"
+#include "../include/frame_protocol.h"
 
 #include <cassert>
 #include <cstdint>

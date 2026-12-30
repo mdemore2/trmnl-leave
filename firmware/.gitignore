@@ -1,1 +1,4 @@
 OneShotPanel/secrets.h
+include/secrets.h
+.pio/
+.vscode/
