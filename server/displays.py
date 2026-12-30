@@ -38,7 +38,7 @@ class DisplayRegistry:
         if not isinstance(name, str) or name not in self._types:
             raise ValueError("Unknown display type")
         model, _ = self._types[name]
-        return model.model_validate(payload)
+        return model.model_validate_json(data)
 
     def render(self, layout: BaseModel) -> Image.Image:
         name = getattr(layout, "display_type", "text")

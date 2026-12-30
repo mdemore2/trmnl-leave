@@ -104,7 +104,7 @@ def create_app(data_dir: Path | str | None = None, *, displays: DisplayRegistry 
         try:
             with NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, prefix=".layout-", delete=False) as temp:
                 temp_path = Path(temp.name)
-                json.dump(layout.model_dump(), temp, ensure_ascii=False)
+                json.dump(layout.model_dump(mode="json"), temp, ensure_ascii=False)
                 temp.flush()
                 os.fsync(temp.fileno())
             os.replace(temp_path, saved)

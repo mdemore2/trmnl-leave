@@ -67,6 +67,14 @@ def test_unknown_saved_display_is_not_silently_loaded_as_text():
     assert "save.disabled = true" in editor
 
 
+def test_failed_layout_load_requires_explicit_choice_before_save():
+    editor = EDITOR.read_text()
+    assert "displayType = 'unavailable'" in editor
+    assert "Could not load saved display" in editor
+    assert "if (displayType !== 'text' && displayType !== 'coffee')" in editor
+    assert 'id="save" disabled' in editor
+
+
 def test_text_title_has_a_restorable_default_after_loading_coffee():
     controls = Controls()
     controls.feed(EDITOR.read_text())

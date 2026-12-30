@@ -1,5 +1,6 @@
 """A new display type should need no changes to the frame API or firmware."""
 
+from datetime import date
 from io import BytesIO
 from typing import Literal
 
@@ -16,6 +17,18 @@ class QuoteCard(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     display_type: Literal["quote"] = "quote"
     quote: str = Field(max_length=100)
+
+
+class DatedCard(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    display_type: Literal["dated"] = "dated"
+    day: date
+
+
+def render_dated(card: DatedCard) -> Image.Image:
+    image = Image.new("1", (800, 480), 1)
+    ImageDraw.Draw(image).text((30, 30), card.day.isoformat(), fill=0)
+    return image
 
 
 def render_quote(card: QuoteCard) -> Image.Image:
@@ -86,3 +99,13 @@ def test_extension_cannot_break_device_frame_format(tmp_path):
     assert client.post("/api/preview.png", json=payload).status_code == 500
     assert client.put("/api/layout", json=payload).status_code == 500
     assert not (tmp_path / "layout.json").exists()
+
+
+def test_registered_date_field_can_save_and_reload(tmp_path):
+    displays = default_displays()
+    displays.register("dated", DatedCard, render_dated)
+    client = TestClient(create_app(tmp_path, displays=displays), raise_server_exceptions=False)
+    payload = {"display_type": "dated", "day": "2026-12-30"}
+    assert client.post("/api/preview.png", json=payload).status_code == 200
+    assert client.put("/api/layout", json=payload).status_code == 200
+    assert TestClient(create_app(tmp_path, displays=displays)).get("/api/layout").json() == payload
