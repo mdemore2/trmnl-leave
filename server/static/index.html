@@ -136,6 +136,7 @@
       : Object.fromEntries(textFields.map(k => [k, form.elements[k].value]));
     function selectLayout(type) {
       displayType = type;
+      save.disabled = false;
       if (type === 'text') showSource('');
       textLayout.hidden = textLayout.disabled = type !== 'text';
       coffeeLayout.hidden = coffeeLayout.disabled = type !== 'coffee';
@@ -271,6 +272,7 @@
     });
     form.addEventListener('submit', async event => {
       event.preventDefault();
+      if (displayType === 'unsupported') { message('Choose Text or Coffee before replacing this display.', true); return; }
       clearTimeout(previewTimer);
       save.disabled = true;
       const atSave = revision;
@@ -288,6 +290,16 @@
         if (!response.ok) throw Error(await responseError(response));
         const layout = await response.json();
         if (revision !== 0) return; // Do not overwrite edits made during a slow initial load.
+        if (layout.display_type && layout.display_type !== 'coffee') {
+          displayType = 'unsupported';
+          textLayout.hidden = textLayout.disabled = true;
+          coffeeLayout.hidden = coffeeLayout.disabled = true;
+          textSwitch.setAttribute('aria-pressed', 'false');
+          coffeeSwitch.setAttribute('aria-pressed', 'false');
+          save.disabled = true;
+          message('Unsupported saved display type. Choose Text or Coffee to replace it.', true);
+          return;
+        }
         selectLayout(layout.display_type === 'coffee' ? 'coffee' : 'text');
         (displayType === 'coffee' ? coffeeFields : textFields).forEach(k => form.elements[k].value = layout[k] ?? '');
         message('Saved layout loaded');

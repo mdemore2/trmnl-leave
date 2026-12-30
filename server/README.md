@@ -2,6 +2,8 @@
 
 A single saved layout (freeform text or a structured coffee card), rendered for an 800 × 480 black/white screen. No polling, auto-cycle, authentication, image uploads, or automatic remote content. The editor is for a **trusted local network only**; do not expose port 8000 to the Internet. A device fetches the saved frame when it wakes; the server does not push updates or schedule device wakeups.
 
+The backend supports additional registered display types without changing the device or frame endpoints. See [how to add a display type](DISPLAY_TYPES.md); the built-in browser editor remains limited to Text and Coffee until new controls are added.
+
 ## Docker Compose
 
 From the repository root:
