@@ -15,6 +15,8 @@ sudo chown -R 10001:10001 data # container runs as UID/GID 10001; includes exist
 docker compose up --build -d
 ```
 
+The Compose service runs as UID 10001 with a read-only root filesystem and all capabilities dropped. It does not set `no-new-privileges`: on the deployment host, that option prevents even `/usr/local/bin/python` from starting. After updating an existing checkout, recreate the container with `docker compose up -d --force-recreate` so it receives the revised security settings; the bind-mounted `./data` persists.
+
 Open `http://localhost:8000/` on the host (or `http://<server-LAN-IP>:8000/` after explicitly setting `BIND_HOST=0.0.0.0`). Changes in the editor's preview are **not** available to the device until saved. Persistent state is `./data/layout.json`, bind-mounted to `/app/data/layout.json`; back up this file if needed. The first launch shows a built-in default layout without writing a file. The server requires write permission on `./data` **and read permission on an existing layout file** for UID 10001; if you need another ownership scheme, adapt the Compose user and file/directory permissions together.
 
 If the saved file is corrupt or unreadable, the frame and layout endpoints return 503 rather than serving an unexpected default image. Inspect the server logs for the path/error type, restore `data/layout.json` from a valid backup, and fix its ownership if necessary. If no valid backup exists, preserve the damaged file under a different name outside `data/`, then restart or refresh the editor to get the built-in default; saving it will create a new layout. Never delete the only copy before checking it.
