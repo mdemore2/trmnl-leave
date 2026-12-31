@@ -149,8 +149,13 @@ activemq-data/
 # SageMath parsed files
 *.sage.py
 
-# Environments
+# Environments and device-local secrets
 .env
+.env.*
+!.env.example
+firmware/secrets.h
+firmware/**/secrets.h
+data/
 .envrc
 .venv
 env/

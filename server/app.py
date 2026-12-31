@@ -1,0 +1,99 @@
+"""One saved e-paper layout. No scheduler, account system, or image upload."""
+
+import json
+import logging
+import os
+from io import BytesIO
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, Response
+from pydantic import ValidationError
+
+from .model import Layout
+from .render import encode_raw, render
+
+MAX_BODY = 8192
+HERE = Path(__file__).resolve().parent
+LOGGER = logging.getLogger(__name__)
+NO_CACHE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+
+
+def create_app(data_dir: Path | str | None = None) -> FastAPI:
+    app = FastAPI(title="One-shot display", docs_url=None, redoc_url=None)
+    folder = Path(data_dir if data_dir is not None else os.environ.get("DATA_DIR", "./data"))
+    saved = folder / "layout.json"
+
+    def current() -> Layout:
+        try:
+            if not saved.exists():
+                return Layout()
+            # Never silently replace a corrupt/inaccessible saved layout with a default.
+            return Layout.model_validate_json(saved.read_bytes())
+        except (OSError, ValidationError) as exc:
+            LOGGER.error("Cannot read saved layout at %s (%s)", saved, type(exc).__name__)
+            raise HTTPException(
+                503, "Saved layout unavailable; check server logs and restore data/layout.json"
+            ) from exc
+
+    async def submitted(request: Request) -> Layout:
+        if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
+            raise HTTPException(415, "Expected application/json")
+        content = bytearray()
+        async for chunk in request.stream():
+            if len(chunk) > MAX_BODY - len(content):
+                raise HTTPException(413, "JSON body exceeds 8192 bytes")
+            content.extend(chunk)
+        try:
+            return Layout.model_validate_json(bytes(content))
+        except ValidationError as exc:
+            raise HTTPException(422, exc.errors(include_input=False, include_context=False)) from exc
+
+    def png(layout: Layout) -> Response:
+        buffer = BytesIO()
+        render(layout).save(buffer, format="PNG")
+        return Response(buffer.getvalue(), media_type="image/png", headers=NO_CACHE)
+
+    @app.get("/")
+    def editor() -> FileResponse:
+        return FileResponse(HERE / "static" / "index.html", headers=NO_CACHE)
+
+    @app.get("/api/layout")
+    def get_layout() -> Response:
+        return Response(current().model_dump_json(), media_type="application/json", headers=NO_CACHE)
+
+    @app.put("/api/layout")
+    async def save_layout(request: Request) -> Response:
+        layout = await submitted(request)
+        folder.mkdir(parents=True, exist_ok=True)
+        # Replace atomically: failed writes leave the previous display intact.
+        temp_path = None
+        try:
+            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, prefix=".layout-", delete=False) as temp:
+                temp_path = Path(temp.name)
+                json.dump(layout.model_dump(), temp, ensure_ascii=False)
+                temp.flush()
+                os.fsync(temp.fileno())
+            os.replace(temp_path, saved)
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+        return Response(layout.model_dump_json(), media_type="application/json", headers=NO_CACHE)
+
+    @app.post("/api/preview.png")
+    async def preview(request: Request) -> Response:
+        return png(await submitted(request))
+
+    @app.get("/api/frame.png")
+    def frame_png() -> Response:
+        return png(current())
+
+    @app.get("/api/frame.raw")
+    def frame_raw() -> Response:
+        return Response(encode_raw(render(current())), media_type="application/octet-stream", headers=NO_CACHE)
+
+    return app
+
+
+app = create_app()
